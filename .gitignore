@@ -1,0 +1,24 @@
+# ---- 编译中间产物（源码树里不要提交）----
+*.o
+*.o.*
+*.mod
+*.mod.c
+*.cmd
+.*.cmd
+.tmp_*
+*.d
+modules.order
+Module.symvers
+*.symvers
+
+# ---- 编辑器 / 系统 ----
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*~
+
+# ---- 注意：prebuilt 下的成品要提交，别被上面的规则误伤 ----
+!prebuilt/kernelsu.ko
+!prebuilt/ksud
