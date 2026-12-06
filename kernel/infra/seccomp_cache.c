@@ -10,7 +10,17 @@
 #if LINUX_VERSION_CODE < KERNEL_VERSION(5, 9, 0)
 /* 5.4 has no seccomp action bitmap (5.9+). Instead of whitelisting __NR_reboot
  * we simply drop the whole filter for this task: KSU reaches the kernel through
- * a magic reboot() call, and Android's app seccomp profile blocks it. */
+ * a magic reboot() call, and Android's app seccomp profile blocks it.
+ *
+ * CAVEAT (deliberate): this is not a per-syscall exception. Once dropped, the
+ * task (and anything it forks afterwards) runs with NO seccomp filter at all
+ * until it execs a fresh image, and `/proc/<pid>/status` will report
+ * `Seccomp: 0` for it. That is visible to any app that looks.
+ *
+ * We also do not free the old filter (filter = NULL leaks one reference on
+ * purpose): freeing here would need seccomp_filter_release(), which does not
+ * exist on 5.4, and the reference is what we hand back if we ever restore it.
+ */
 void ksu_seccomp_clear_cache(struct seccomp_filter *filter, int nr)
 {
     (void)filter;

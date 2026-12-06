@@ -15,7 +15,6 @@ while [ "$(getprop sys.boot_completed)" != "1" ] && [ $i -lt 60 ]; do
     i=$((i + 1))
 done
 
-/cache 2>/dev/null
 "$MODDIR/hz.sh" on "$HZ" >/dev/null 2>&1 || {
     settings put system peak_refresh_rate "$HZ"
     settings put system min_refresh_rate "$HZ"

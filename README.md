@@ -47,6 +47,7 @@ Permissive 影响的是"su 能不能跑通"，两件事要分开看。
 ### 0.3 明确不打算做的
 
 - **不做隐藏**（SUSFS / Shamiko / avc_spoof）：分别需要 zygisk 与 LSM，两者在这台机器上都没有
+- **`modules/selinux_fake` 不是"修问题"**：它只伪造 `/sys/fs/selinux/enforce` 的**读取结果**，`/proc/self/mountinfo`、`stat` 的 `st_dev`、或实际发起一次本该被拒的操作都能拆穿。它的用途是应付"只看这个文件"的检测 App；要内核真的 enforcing，它帮不上忙
 - **不做常驻**：`boot.img` 改不了（BL 锁定，`devinfo` 为空、`oplus_sec` 有签名校验）
 - **不适配其它机型**：没有第二台设备的实测条件，硬适配等于拿别人的机器当小白鼠
 
@@ -58,10 +59,11 @@ Permissive 影响的是"su 能不能跑通"，两件事要分开看。
 | 上游支持 5.4 的 policydb | 打开 `CONFIG_KSU_LSM_HOOKS`，把 su 放进 `u:r:su:s0`，`force_enforce=1` 即可 |
 | 有第二台同 SoC 设备 | 把 kprobe 层抽成配置表（符号名 + syscall 号 + 处理函数），换机只改表 |
 
-## 0.1 更新记录
+## 0.5 更新记录
 
 - **2026-12-05**
   - 修复 `seccomp` 拦截：管理器通过 magic `reboot()` 取 driver fd 会被 Android 的 seccomp 规则挡下（`ksu_seccomp_allow_cache` 在 5.4 是空实现），改为直接摘除当前进程的过滤器
+    > 代价要说清：摘除是**永久**的（不是只放行 magic reboot），该进程之后不再有 seccomp；`filter=NULL` 会漏掉一个引用（可接受）
   - 优化性能：`newfstatat` / `faccessat` / `statx` 三个热点 kprobe 加回 **uid 过滤**——此前每个进程的每次 `stat` 都要 `strncpy_from_user`，是系统级卡顿与 ANR 的主因之一
   - 新增 `modules/selinux_fake`：把 `/sys/fs/selinux/enforce` 伪造成 `1`（**仅读取层伪装，内核仍为 permissive**），带 3 秒看门狗自愈
   - 新增 `modules/force_hz`：刷新率锁定，模块「动作」按钮一键开关

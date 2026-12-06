@@ -5,7 +5,7 @@
 #    /data/local/tmp/ghostlock54 -s -c /data/local/tmp/start.sh
 #
 #  顺序很关键：
-#    1) 压回 permissive（厂商守护会周期性 setenforce 1）
+#    1) 压回 permissive（late-load 需要；只在 exploit 的 kernel 域里执行）
 #    2) 设 sys.boot_completed=1（否则 ksud 报 "Android is Booting!"）
 #    3) 装 ksud 到 /data/local/tmp（世界可执行，su 的落地文件）
 #    4) insmod kernelsu.ko
@@ -16,6 +16,10 @@ LOG=$D/start.log
 
 # 需要额外"安装"的模块 zip（空格分隔；留空则跳过）
 # 例：EXTRA_MODULES="/data/local/tmp/xxx.zip /data/local/tmp/yyy.zip"
+#
+# !! 注意：这里只是把 zip 解压进 /data/adb/modules，让模块**出现在管理器列表**里。
+# !! 它不会真正生效——生效依赖 post-fs-data 阶段的 overlay 挂载，
+# !! 而那条路径在这颗 5.4 vendor 内核上会卡死（见 README 第 6 节）。
 EXTRA_MODULES=""
 
 # 自动找模块文件（名字可能不同）
@@ -82,7 +86,6 @@ for z in $EXTRA_MODULES; do
         echo "  !! $z 里没有 module.prop 的 id="
         continue
     fi
-    target=$D/../adb/modules/$id
     mkdir -p "/data/adb/modules/$id"
     unzip -o "$z" -d "/data/adb/modules/$id" >/dev/null 2>&1
     chmod 755 "/data/adb/modules/$id"/*.sh "/data/adb/modules/$id"/customize.sh 2>/dev/null

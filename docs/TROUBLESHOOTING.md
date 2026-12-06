@@ -71,10 +71,14 @@ $ dmesg | grep avc | tail -1
 ... permissive=0        ← 明明 permissive 却判为拒绝
 ```
 
-**原因**
+**原因（已修正）**
 
-厂商的安全守护进程（会弹「检测到有恶意程序尝试破坏手机系统」那个）
-**会周期性把 SELinux 切回 enforcing**。你看到的 `Permissive` 只是一个瞬间的值。
+早前把这里归因于「厂商守护周期性 `setenforce 1`」，**实测不成立**（见 `docs/ENVIRONMENT.md` 坑 3：
+冻结/解冻 `keycheck` 各观察 7 / 6 分钟，`enforce` 全程为 0）。
+
+`permissive=0` 记录的是**策略裁决结果**（这条规则本身不允许），不是"当前全局是否 enforcing"。
+真正起作用的是**执行者所在的 SELinux 域**：
+`u:r:kernel:s0`（exploit 子进程）可以写 `boot_status_prop` / `ctl.*`，`u:r:untrusted_app*`（MT 的 root、runas 1000）不行。
 
 **解法**
 
@@ -185,7 +189,7 @@ ioctl 也会成对记录（`ioctl in cmd=0x…` / `ioctl out …`）。
 
 `scripts/start.sh` 内部顺序（**顺序很关键**）：
 
-1. `echo 0 > /sys/fs/selinux/enforce`（抵消厂商守护）
+1. `echo 0 > /sys/fs/selinux/enforce`（确保 permissive；本条只在 exploit 的 kernel 域里可靠）
 2. `setprop sys.boot_completed 1`
 3. 安装 `ksud` 到 `/data/local/tmp/ksud`（世界可执行）
 4. `insmod kernelsu.ko allow_shell=1`
