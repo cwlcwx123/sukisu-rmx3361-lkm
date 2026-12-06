@@ -41,8 +41,10 @@ avc: denied { set } for property=sys.boot_completed
 两个要点：
 
 1. `boot_status_prop` 这条策略**只对 `u:r:kernel:s0` / `init` / `system_server` 放行**，
-   `untrusted_app` 域即使 `uid=0`、即使全局 permissive，也可能被判拒绝
-2. 所以要**在提权程序的 root 子进程里**做（它的上下文是 `u:r:kernel:s0`）
+   `untrusted_app` 域即使 `uid=0` 也会被拒
+2. 但要精确一点：**"被拒"只在 enforcing 下成立**。全局 permissive 时这条 AVC 会被放行
+   （日志里是 `permissive=1`），与被拒是两回事
+3. 无论哪种模式，在**提权程序的 root 子进程**（`u:r:kernel:s0`）里做都可靠 —— 这是目前的推荐做法
 
 **解法**
 
@@ -71,26 +73,45 @@ $ dmesg | grep avc | tail -1
 ... permissive=0        ← 明明 permissive 却判为拒绝
 ```
 
-**原因（已修正）**
+**原因（第二次修正）**
 
-早前把这里归因于「厂商守护周期性 `setenforce 1`」，**实测不成立**（见 `docs/ENVIRONMENT.md` 坑 3：
-冻结/解冻 `keycheck` 各观察 7 / 6 分钟，`enforce` 全程为 0）。
+先给结论：**现有证据不足以区分"域"和"enforce 状态"这两个变量**。下面把错误和实验都写清楚。
 
-`permissive=0` 记录的是**策略裁决结果**（这条规则本身不允许），不是"当前全局是否 enforcing"。
-真正起作用的是**执行者所在的 SELinux 域**：
-`u:r:kernel:s0`（exploit 子进程）可以写 `boot_status_prop` / `ctl.*`，`u:r:untrusted_app*`（MT 的 root、runas 1000）不行。
+要纠正一个关键点：AVC 里的 `permissive=` 不是"策略裁决结果"，
+而是**这次检查有没有被 permissive 放宽**：
 
-**解法**
+- 全局 `setenforce 0` 时，拒绝记成 `permissive=1`
+- 只有真正 enforcing（或 `AVC_STRICT`）时才是 `permissive=0`
 
-任何依赖 permissive 的操作之前，重新压一次：
+所以日志里出现 `permissive=0`，本身就说明**记录它的那一刻内核在 enforcing**，
+这和"全局一直是 Permissive"是矛盾的。而早前那张"域决定成败"的对照表：
+
+| 用例 | 域 | 当时的 enforce |
+| --- | --- | --- |
+| ❌ 失败（MT 的 root、`runas 1000`） | `u:r:untrusted_app*` | 很可能仍是 `1` |
+| ✅ 成功（exploit 子进程） | `u:r:kernel:s0` | exploit 已经压成 `0` |
+
+**两个变量一起变了，无法归因到域。**
+
+**待做的干净对照（只变域、不变 enforce）**
 
 ```sh
 echo 0 > /sys/fs/selinux/enforce
+cat /sys/fs/selinux/enforce       # 必须是 0
+dmesg -C                          # 清空，便于观察新产生的 AVC
+
+setprop sys.boot_completed 1                             # ① untrusted_app (uid 0)
+ghostlock54 -s -c 'setprop sys.boot_completed 1'         # ② u:r:kernel:s0
+
+dmesg | grep avc | tail -5        # 看 permissive= 字段
 ```
 
-并且**尽快**完成后续动作（不要隔几分钟）。
+判读：
 
----
+- 若 ① 成功 → "域论"被否，真正的决定因素是 **enforce 状态**
+- 若 ① 失败且新 AVC 为 `permissive=1` → 才说明这条检查不完全是普通 AVC，**域**才是原因
+
+**临时解法**（两种结论下都成立）：在 exploit 的 kernel 域里、permissive 状态下完成这些操作。
 
 ## 3. 一操作就重启，`ro.boot.bootreason = reboot,PMIC_WD`
 

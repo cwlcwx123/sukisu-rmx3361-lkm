@@ -61,6 +61,13 @@ Permissive 影响的是"su 能不能跑通"，两件事要分开看。
 
 ## 0.5 更新记录
 
+- **2026-12-06**
+  - 文档勘误：`permissive=0` 的含义此前写错了。它表示**这次检查没有被 permissive 放宽**（即当时 enforcing），
+    不是"策略裁决结果"。因此"域决定一切"的说法目前**证据不足**（域与 enforce 状态在早前对照里同时变化），
+    `TROUBLESHOOTING §2` 已给出待做的干净实验
+  - 修复 `selinux_fake` 的卸载路径不对称：打开时走 `nsenter -t 1 -m`（挂进 PID 1 的 mount namespace），
+    关闭/自愈时却只做本地 `umount`，会残留。现在三处（service / watch / action）都先 `nsenter` 再本地兜底
+
 - **2026-12-05**
   - 修复 `seccomp` 拦截：管理器通过 magic `reboot()` 取 driver fd 会被 Android 的 seccomp 规则挡下（`ksu_seccomp_allow_cache` 在 5.4 是空实现），改为直接摘除当前进程的过滤器
     > 代价要说清：摘除是**永久**的（不是只放行 magic reboot），该进程之后不再有 seccomp；`filter=NULL` 会漏掉一个引用（可接受）

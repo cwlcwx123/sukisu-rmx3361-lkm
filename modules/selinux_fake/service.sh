@@ -10,6 +10,7 @@ F=/data/local/tmp/.fake_enforce
 printf '1\n' >"$F" 2>/dev/null
 chmod 644 "$F" 2>/dev/null
 
+nsenter -t 1 -m -- umount /sys/fs/selinux/enforce 2>/dev/null
 umount /sys/fs/selinux/enforce 2>/dev/null
 nsenter -t 1 -m -- mount --bind "$F" /sys/fs/selinux/enforce 2>/dev/null \
   || mount --bind "$F" /sys/fs/selinux/enforce 2>/dev/null

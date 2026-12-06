@@ -8,6 +8,7 @@ say(){ echo "$(date '+%m-%d %H:%M:%S') $*" >>"$LOG"; }
 
 while true; do
     if [ -f "$ST" ] && [ "$(cat "$ST" 2>/dev/null)" = off ]; then
+        nsenter -t 1 -m -- umount /sys/fs/selinux/enforce 2>/dev/null
         umount /sys/fs/selinux/enforce 2>/dev/null
         say "state=off, watcher exit"
         exit 0
@@ -15,6 +16,7 @@ while true; do
     if [ "$(cat /sys/fs/selinux/enforce 2>/dev/null)" != 1 ]; then
         printf '1\n' >"$F" 2>/dev/null
         if [ "$(cat /sys/fs/selinux/enforce 2>/dev/null)" != 1 ]; then
+            nsenter -t 1 -m -- umount /sys/fs/selinux/enforce 2>/dev/null
             umount /sys/fs/selinux/enforce 2>/dev/null
             nsenter -t 1 -m -- mount --bind "$F" /sys/fs/selinux/enforce 2>/dev/null \
               || mount --bind "$F" /sys/fs/selinux/enforce 2>/dev/null

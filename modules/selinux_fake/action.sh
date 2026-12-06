@@ -5,6 +5,7 @@ CUR=on
 [ -f "$ST" ] && CUR=$(cat "$ST" 2>/dev/null)
 if [ "$CUR" = on ]; then
     echo off >"$ST"
+    nsenter -t 1 -m -- umount /sys/fs/selinux/enforce 2>/dev/null
     umount /sys/fs/selinux/enforce 2>/dev/null
     echo "已关闭伪装"
 else

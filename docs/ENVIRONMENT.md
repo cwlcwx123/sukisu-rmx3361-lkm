@@ -114,9 +114,13 @@ for p in $(pidof keycheck); do kill -CONT $p; done
 - **没有任何进程在切换 enforce**，exploit 设的 Permissive 会一直保持
 
 那为什么 AVC 里会出现 `permissive=0`？
-因为它记录的是**策略裁决结果**（这条规则本身不允许），而不是"当前全局是否 enforcing"。
-permissive 模式下内核会放行并记录，但 property_service 的这条检查表现为拒绝——
-所以真正起作用的是**域**，见坑 1。
+
+按内核语义，`permissive=` 表示**这次检查有没有被 permissive 放宽**：
+`setenforce 0` 时拒绝会记成 `permissive=1`，只有 enforcing（或 `AVC_STRICT`）才是 `permissive=0`。
+
+所以那条日志说明的是"记录它的那一刻 enforce=1"，**不能**用来证明"域决定一切"。
+早前的对照里"域"和"enforce 状态"是同时变化的，尚未分离——
+干净的实验见 `docs/TROUBLESHOOTING.md` 第 2 节。
 
 ---
 
