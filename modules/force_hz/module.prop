@@ -1,0 +1,6 @@
+id=force_hz
+name=强制高刷（可开关）
+version=v2.0
+versionCode=200
+author=NanHe
+description=[ 点「动作」按钮切换 ] 锁定屏幕刷新率。核心在 hz.sh：status 看状态 / on 120 开启 / off 关闭 / list 列出面板支持的刷新率。

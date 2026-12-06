@@ -14,6 +14,10 @@
 D=/data/local/tmp
 LOG=$D/start.log
 
+# 需要额外"安装"的模块 zip（空格分隔；留空则跳过）
+# 例：EXTRA_MODULES="/data/local/tmp/xxx.zip /data/local/tmp/yyy.zip"
+EXTRA_MODULES=""
+
 # 自动找模块文件（名字可能不同）
 KO=
 for c in "$D/kernelsu.ko" "$D/kernelsu_sukisu_54.ko" "$D/kernelsu_lkm.ko"; do
@@ -66,6 +70,25 @@ if [ -x "$D/runas" ]; then
 else
     echo "(没有 runas，跳过 uid2000 自测)"
 fi
+
+echo "--- 6) 手动安装模块（绕过 ksud 的 boot_completed 检查）"
+for z in $EXTRA_MODULES; do
+    if [ ! -f "$z" ]; then
+        echo "  !! 找不到 $z"
+        continue
+    fi
+    id=$(unzip -p "$z" module.prop 2>/dev/null | tr -d '\r' | sed -n 's/^id=//p' | head -1)
+    if [ -z "$id" ]; then
+        echo "  !! $z 里没有 module.prop 的 id="
+        continue
+    fi
+    target=$D/../adb/modules/$id
+    mkdir -p "/data/adb/modules/$id"
+    unzip -o "$z" -d "/data/adb/modules/$id" >/dev/null 2>&1
+    chmod 755 "/data/adb/modules/$id"/*.sh "/data/adb/modules/$id"/customize.sh 2>/dev/null
+    echo "  installed: $id -> /data/adb/modules/$id"
+done
+[ -z "$EXTRA_MODULES" ] && echo "  (EXTRA_MODULES 为空，跳过)"
 
 echo "--- dmesg"
 dmesg | grep -iE "ksud present|sucompat|KSUSTEP: init: done" | tail -6

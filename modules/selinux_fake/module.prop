@@ -1,0 +1,6 @@
+id=selinux_fake
+name=SELinux 伪装
+version=v1.0
+versionCode=100
+author=NanHe
+description=[ 点「动作」按钮切换 ] 让 /sys/fs/selinux/enforce 读取到 1（Enforcing），内核实际仍为 permissive，不影响临时 root 与 su。

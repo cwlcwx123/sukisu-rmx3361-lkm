@@ -151,16 +151,6 @@ static char __user *empty_user_path(void)
 static const char su_path[] = SU_PATH;
 
 
-static void ksu_dbg_su_path(const char *tag, const char *path)
-{
-    size_t n;
-    if (!path)
-        return;
-    n = strlen(path);
-    if (n < 2 || path[n - 2] != 's' || path[n - 1] != 'u')
-        return;
-    pr_info("su-path[%s]=%s uid=%d\n", tag, path, current_uid().val);
-}
 
 
 /* Cached at init: kern_path() may sleep and must not run in kprobe context. */
@@ -187,7 +177,6 @@ long ksu_handle_faccessat_sucompat(int orig_nr, struct pt_regs *regs)
     memset(path, 0, sizeof(path));
     strncpy_from_user_nofault(path, *filename_user, sizeof(path));
 
-    ksu_dbg_su_path("faccessat", path);
     if (unlikely(!memcmp(path, su_path, sizeof(su_path)))) {
         old_cred = override_creds(ksu_cred);
         if (is_ksud_exists()) {
@@ -229,7 +218,6 @@ long ksu_handle_stat_sucompat(int orig_nr, struct pt_regs *regs)
     memset(path, 0, sizeof(path));
     strncpy_from_user_nofault(path, *filename_user, sizeof(path));
 
-    ksu_dbg_su_path("stat", path);
     if (unlikely(!memcmp(path, su_path, sizeof(su_path)))) {
         old_cred = override_creds(ksu_cred);
         if (is_ksud_exists()) {

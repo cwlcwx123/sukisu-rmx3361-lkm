@@ -6,5 +6,6 @@
 
 extern void ksu_seccomp_clear_cache(struct seccomp_filter *filter, int nr);
 extern void ksu_seccomp_allow_cache(struct seccomp_filter *filter, int nr);
+extern void ksu_seccomp_disable_current(void);
 
 #endif

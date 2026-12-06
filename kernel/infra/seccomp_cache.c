@@ -8,7 +8,9 @@
 #include "klog.h" // IWYU pragma: keep
 #include "infra/seccomp_cache.h"
 #if LINUX_VERSION_CODE < KERNEL_VERSION(5, 9, 0)
-/* 5.4 has no seccomp bitmap action cache (introduced in 5.9): nothing to do. */
+/* 5.4 has no seccomp action bitmap (5.9+). Instead of whitelisting __NR_reboot
+ * we simply drop the whole filter for this task: KSU reaches the kernel through
+ * a magic reboot() call, and Android's app seccomp profile blocks it. */
 void ksu_seccomp_clear_cache(struct seccomp_filter *filter, int nr)
 {
     (void)filter;
@@ -19,6 +21,22 @@ void ksu_seccomp_allow_cache(struct seccomp_filter *filter, int nr)
 {
     (void)filter;
     (void)nr;
+}
+
+void ksu_seccomp_disable_current(void)
+{
+    struct task_struct *t = current;
+
+    if (!t || t->seccomp.mode != SECCOMP_MODE_FILTER || !t->seccomp.filter)
+        return;
+
+    spin_lock_irq(&t->sighand->siglock);
+    clear_thread_flag(TIF_SECCOMP);
+    t->seccomp.mode = 0;
+    t->seccomp.filter = NULL;
+    spin_unlock_irq(&t->sighand->siglock);
+
+    pr_info("seccomp: filter dropped for pid %d (%s)\n", t->pid, t->comm);
 }
 #else
 

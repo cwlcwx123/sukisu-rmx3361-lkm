@@ -8,6 +8,68 @@ realme RMX3361，借助一次内核提权（ghostlock）拿到**临时 root**，
 
 ---
 
+## 0. 关于第三方评审的回应
+
+有人给这份仓库写过一段很中肯的评审——"高质量的单机移植踩坑记录，但作为可用的 root 方案成熟度很低"。
+下面逐条回应：**该承认的直接承认，该澄清的给出依据。**
+
+### 0.1 完全接受的部分
+
+| 评审意见 | 回应 |
+| --- | --- |
+| 单人单机项目、2 star、换固件即废、维护性≈0 | **属实**。这不是产品，是"某一台机器的一次移植档案"。`vermagic` 精确绑定 `5.4.254-qgki-gbc9e50096f48`，任何一次 OTA 都会让它失效 |
+| 稳定性靠"别碰"维持 | **属实**。只有"正常走完"这一条路径被充分验证；`rmmod`、重复跑 exploit、并发加载都会触发 PMIC 看门狗硬复位。容错手段目前只有 `safe=1/2`（分级降级）和 `ksu_boot.log`（落盘进度标记） |
+| 实用面窄、过不了 Play Integrity / 银行 | **属实**。Permissive + kprobe 痕迹 + 无隐藏，本质是"用户态可见的 root" |
+| 依赖 ghostlock，属灰色地带 | **属实**。没有提权链，这套东西一行都跑不起来 |
+
+### 0.2 需要澄清的部分
+
+**① "能力被大幅阉割" —— 不是实现偷懒，是上游能力在这颗内核上不存在**
+
+- **sepolicy 注入**：上游实现依赖 5.5+ 的 `struct selinux_policy` 拆分；5.4 是旧布局（`filename_trans_key`、`policydb` 结构完全不同），代码根本编译不过
+- **LSM 钩子**：`security_add_hooks()` 是 `__init`，late-load 调用必崩；改写 `security_hook_heads` 又需要写 `ro_after_init` 内存，而这颗内核没导出 `init_mm` / `__set_fixmap` / `__flush_dcache_area`
+
+所以"必须常驻 Permissive"不是设计选择，而是**排除法之后剩下的唯一一条路**。
+
+**② "不能跑 ksud post-fs-data → 模块系统不可用" —— 因果要说清**
+
+模块不可用的**直接原因**是 LKM 阶段没有 overlay 挂载窗口（需要 `post-fs-data` 阶段把模块目录覆盖进 `/system`），
+**不是** Permissive 导致的。即使在 Enforcing 下，late-load 的 KSU 同样无法完成这一步。
+Permissive 影响的是"su 能不能跑通"，两件事要分开看。
+
+**③ "两处凑合实现" —— 确实是 workaround，但各有原因**
+
+| 实现 | 为什么这么写 | 怎么改进 |
+| --- | --- | --- |
+| `ksu_syscall_table` 换成 nop 表 | kprobe 模式下原 syscall 必须由内核自己继续执行，handler 只负责改参数。这是该钩子模型的必然结果，不是绕过 | 若改为"handler 自己执行 syscall"，需要能安全 `set_fs`/调用真实入口，收益不大 |
+| `sp` 下方探测已映射页写字符串 | kprobe 上下文不能睡眠、不能分配用户页，只能写一块**已确证映射**的用户栈区域；现已用 `__get_user` 先探测再写 | 更干净的做法：在进程创建时预留一块用户可写页；或走 `bprm` 重定向（需要能 hook `bprm_check_security`，即回到 LSM 问题） |
+
+### 0.3 明确不打算做的
+
+- **不做隐藏**（SUSFS / Shamiko / avc_spoof）：分别需要 zygisk 与 LSM，两者在这台机器上都没有
+- **不做常驻**：`boot.img` 改不了（BL 锁定，`devinfo` 为空、`oplus_sec` 有签名校验）
+- **不适配其它机型**：没有第二台设备的实测条件，硬适配等于拿别人的机器当小白鼠
+
+### 0.4 条件变化后的路线图
+
+| 前提 | 立刻能做的事 |
+| --- | --- |
+| 解锁 BootLoader | 刷带 KSU 的 boot.img：sepolicy 注入恢复、su 不再依赖 Permissive、模块与隐藏能力全部回来 |
+| 上游支持 5.4 的 policydb | 打开 `CONFIG_KSU_LSM_HOOKS`，把 su 放进 `u:r:su:s0`，`force_enforce=1` 即可 |
+| 有第二台同 SoC 设备 | 把 kprobe 层抽成配置表（符号名 + syscall 号 + 处理函数），换机只改表 |
+
+## 0.1 更新记录
+
+- **2026-12-05**
+  - 修复 `seccomp` 拦截：管理器通过 magic `reboot()` 取 driver fd 会被 Android 的 seccomp 规则挡下（`ksu_seccomp_allow_cache` 在 5.4 是空实现），改为直接摘除当前进程的过滤器
+  - 优化性能：`newfstatat` / `faccessat` / `statx` 三个热点 kprobe 加回 **uid 过滤**——此前每个进程的每次 `stat` 都要 `strncpy_from_user`，是系统级卡顿与 ANR 的主因之一
+  - 新增 `modules/selinux_fake`：把 `/sys/fs/selinux/enforce` 伪造成 `1`（**仅读取层伪装，内核仍为 permissive**），带 3 秒看门狗自愈
+  - 新增 `modules/force_hz`：刷新率锁定，模块「动作」按钮一键开关
+  - 新增 `scripts/start.sh`：一次 exploit 完成 permissive + `sys.boot_completed` + ksud + `insmod` + uid2000 自检
+  - 新增 `docs/ENVIRONMENT.md`：记录两个本机特有坑（`sys.boot_completed` 的域限制、厂商守护周期性 `setenforce 1`）
+
+---
+
 ## 1. 设备 / 内核（实测）
 
 | 项目 | 值 |
@@ -305,7 +367,8 @@ ioctl 也会成对记录（`ioctl in cmd=0x…` / `ioctl out …`），可以直
 
 | 文件 | 改动 |
 | --- | --- |
-| `kernel/hook/arm64/syscall_hook.c` | **全量重写**：kprobe/kretprobe 实现，`ksu_syscall_table` 换成 nop 表 |
+| `kernel/hook/arm64/syscall_hook.c` | **全量重写**：kprobe/kretprobe 实现，`ksu_syscall_table` 换成 nop 表；stat 类钩子加 uid 过滤 |
+| `kernel/infra/seccomp_cache.c` | 5.4 无 action bitmap → 改为直接摘除 seccomp 过滤器（否则 magic reboot 被拦，管理器拿不到 fd） |
 | `kernel/hook/arm64/patch_memory.c` | 置空（本内核无法写代码段） |
 | `kernel/hook/lsm_hook.c` | 置空（无法改 LSM 钩子槽） |
 | `kernel/infra/kprobe_lookup.c` | **新增**：丢弃式 kprobe 符号解析 + 初始化预热 |
@@ -343,3 +406,30 @@ ioctl 也会成对记录（`ioctl in cmd=0x…` / `ioctl out …`），可以直
 仅供**自己拥有的设备**上的学习与研究使用。
 解锁/提权会削弱系统安全性，可能导致数据丢失、保修失效或设备变砖。
 使用本项目的风险由你自己承担。
+
+---
+
+## 12. 每次开机的标准流程
+
+```sh
+/data/local/tmp/ghostlock54 -s -c /data/local/tmp/start.sh
+```
+
+`scripts/start.sh` 一次完成：压回 permissive → 设 `sys.boot_completed` →
+装 `ksud` → `insmod` → 以 uid 2000 自测 `su -c id`。
+
+一分钟版本：
+
+```
+enforce: Permissive
+sys.boot_completed = 1
+insmod rc=0
+uid=0(root) gid=0(root) groups=0(root) context=u:r:shell:s0
+```
+
+> ⚠️ 踩坑记录（`sys.boot_completed` 为何 root 也设不了、厂商守护为何反复
+> `setenforce 1`、看门狗重启的三种死锁点）都整理在
+> [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md)，遇到问题先看它。
+
+模块在 LKM 模式下**装得上但不生效**（缺 `post-fs-data` 的 overlay 挂载），
+需要实际效果请用脚本，详见 TROUBLESHOOTING 第 5 条。

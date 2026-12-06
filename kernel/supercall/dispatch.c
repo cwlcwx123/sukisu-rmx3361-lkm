@@ -1073,7 +1073,6 @@ long ksu_supercall_handle_ioctl(const struct file *filp, unsigned int cmd, void 
     int i;
     long ret;
 
-    ksu_markf("ioctl in cmd=0x%x uid=%d", cmd, current_uid().val);
 
 #ifdef CONFIG_KSU_DEBUG
     pr_info_ratelimited("ksu ioctl: cmd=0x%x from uid=%d\n", cmd, current_uid().val);
@@ -1089,7 +1088,6 @@ long ksu_supercall_handle_ioctl(const struct file *filp, unsigned int cmd, void 
             }
             // Execute handler
             ret = ksu_ioctl_handlers[i].handler(argp);
-            ksu_markf("ioctl out cmd=0x%x ret=%ld", cmd, ret);
             return ret;
         }
     }

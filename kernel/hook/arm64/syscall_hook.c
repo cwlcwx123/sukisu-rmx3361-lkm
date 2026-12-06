@@ -94,23 +94,14 @@ static int ksu_kp_pre(struct kprobe *p, struct pt_regs *regs)
     if ((s32)real->syscallno != s->nr)
         return 0;
 
+    /*
+     * stat/access are among the hottest syscalls in the system. Only walk the
+     * user path for uids we actually care about (root, manager, granted apps),
+     * otherwise every stat() in every process pays for a strncpy_from_user.
+     */
     if (s->nr == __NR_newfstatat || s->nr == __NR_faccessat || s->nr == __NR_statx) {
-        char sbuf[64];
-        const char __user *sfn = (const char __user *)real->regs[1];
-
-        if (sfn && strncpy_from_user(sbuf, sfn, sizeof(sbuf)) > 0) {
-            size_t n = strlen(sbuf);
-            if (n > 2 && sbuf[n - 2] == 's' && sbuf[n - 1] == 'u')
-                pr_info("kp: stat%d uid=%d path=%s\n", s->nr, current_uid().val, sbuf);
-        }
-    }
-
-    if (s->nr == __NR_execve) {
-        char buf[80];
-        const char __user *fn = (const char __user *)real->regs[0];
-
-        if (strncpy_from_user(buf, fn, sizeof(buf)) > 0 && current_uid().val == 2000)
-            pr_info("kp: exec uid=2000 path=%s\n", buf);
+        if (!ksu_is_uid_granted_root(current_uid().val))
+            return 0;
     }
 
     fn(s->nr, real);
